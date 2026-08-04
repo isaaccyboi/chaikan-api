@@ -31,14 +31,18 @@
   }
   button:disabled { opacity:.5; cursor:default; }
   button.ghost { background:none; color:var(--dim); border:1px solid var(--line); font-weight:400; }
+  .tabs { display:flex; gap:.5rem; margin-bottom:1rem; }
+  .tabs button { background:none; border:1px solid var(--line); color:var(--dim); font-weight:400; }
+  .tabs button[aria-selected="true"] { border-color:var(--accent); color:var(--accent); }
   .note { font-size:.75rem; color:var(--dim); margin-top:.6rem; }
-  .keyrow { display:flex; gap:.5rem; margin-top:.75rem; }
+  .btnrow { display:flex; gap:.5rem; margin-top:.75rem; }
   #status { min-height:1.4rem; font-size:.85rem; color:var(--dim); margin:1rem 0; }
   #status.err { color:#d9705e; }
   .word { border-top:1px solid var(--line); padding:1rem 0; }
   .word h2 { margin:0; font-size:1.05rem; color:var(--accent); display:inline; }
   .pos { color:var(--dim); font-style:italic; font-size:.8rem; margin-left:.5rem; }
   .word p { margin:.4rem 0 0; }
+  [hidden] { display:none !important; }
 </style>
 </head>
 <body>
@@ -47,15 +51,32 @@
   <p class="sub">invents words that don't exist yet</p>
 
   <fieldset>
-    <legend>your api key</legend>
-    <label for="key">Anthropic API key</label>
-    <input id="key" type="password" placeholder="sk-ant-..." autocomplete="off" spellcheck="false">
-    <div class="keyrow"><button class="ghost" id="forget" type="button">Forget key</button></div>
-    <p class="note">
-      Stored in this browser only and sent straight to Anthropic with each request.
-      Never saved on the server. Usage bills to your own account.
-      Get one at <strong>console.anthropic.com</strong>.
-    </p>
+    <legend>access</legend>
+    <div class="tabs" role="tablist">
+      <button id="tab-own" role="tab" aria-selected="true" type="button">Use my own API key</button>
+      <button id="tab-sub" role="tab" aria-selected="false" type="button" hidden>I have a subscription</button>
+    </div>
+
+    <div id="pane-own">
+      <label for="key">Anthropic API key</label>
+      <input id="key" type="password" placeholder="sk-ant-..." autocomplete="off" spellcheck="false">
+      <div class="btnrow"><button class="ghost" id="forget-key" type="button">Forget key</button></div>
+      <p class="note">
+        Kept in this browser only and sent straight to Anthropic with each request.
+        Never saved on this server. Usage bills to your own account, with no limit from us.
+        Get a key at <strong>console.anthropic.com</strong>.
+      </p>
+    </div>
+
+    <div id="pane-sub" hidden>
+      <label for="token">Subscriber access key</label>
+      <input id="token" type="password" placeholder="ck_..." autocomplete="off" spellcheck="false">
+      <div class="btnrow">
+        <button class="ghost" id="forget-token" type="button">Forget key</button>
+        <button class="ghost" id="subscribe" type="button">Subscribe</button>
+      </div>
+      <p class="note" id="cap-note"></p>
+    </div>
   </fieldset>
 
   <fieldset>
@@ -70,7 +91,7 @@
         <input id="count" type="number" value="5" min="1" max="20">
       </div>
     </div>
-    <div class="keyrow"><button id="go" type="button">Generate</button></div>
+    <div class="btnrow"><button id="go" type="button">Generate</button></div>
   </fieldset>
 
   <div id="status"></div>
@@ -79,42 +100,88 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const KEY = 'chaikan.apiKey';
+const STORE = { key: 'chaikan.apiKey', token: 'chaikan.accessToken' };
+let mode = 'own';
 
-$('key').value = localStorage.getItem(KEY) || '';
-$('key').addEventListener('change', (e) => localStorage.setItem(KEY, e.target.value.trim()));
-$('forget').addEventListener('click', () => {
-  localStorage.removeItem(KEY);
-  $('key').value = '';
-  say('Key forgotten.');
-});
+function bindStored(inputId, storeKey, forgetId) {
+  $(inputId).value = localStorage.getItem(storeKey) || '';
+  $(inputId).addEventListener('change', (e) =>
+    localStorage.setItem(storeKey, e.target.value.trim()));
+  $(forgetId).addEventListener('click', () => {
+    localStorage.removeItem(storeKey);
+    $(inputId).value = '';
+    say('Key forgotten.');
+  });
+}
+bindStored('key', STORE.key, 'forget-key');
+bindStored('token', STORE.token, 'forget-token');
+
+function setMode(next) {
+  mode = next;
+  $('tab-own').setAttribute('aria-selected', String(next === 'own'));
+  $('tab-sub').setAttribute('aria-selected', String(next === 'sub'));
+  $('pane-own').hidden = next !== 'own';
+  $('pane-sub').hidden = next !== 'sub';
+}
+$('tab-own').addEventListener('click', () => setMode('own'));
+$('tab-sub').addEventListener('click', () => setMode('sub'));
 
 function say(msg, isErr) {
   $('status').textContent = msg;
   $('status').className = isErr ? 'err' : '';
 }
 
+// Only offer subscriptions if the server is actually configured for them.
+fetch('/api/config').then((r) => r.json()).then((cfg) => {
+  if (!cfg.billingEnabled) return;
+  $('tab-sub').hidden = false;
+  $('cap-note').textContent =
+    `Runs on our key, up to ${cfg.monthlyWordCap} words per month. Resets monthly.`;
+  if (localStorage.getItem(STORE.token)) setMode('sub');
+}).catch(() => {});
+
+$('subscribe').addEventListener('click', async () => {
+  say('Opening checkout…');
+  try {
+    const res = await fetch('/api/checkout', { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Could not start checkout.');
+    location.href = data.url;
+  } catch (err) {
+    say(err.message, true);
+  }
+});
+
 async function generate() {
-  const apiKey = $('key').value.trim();
   const theme = $('theme').value.trim();
-  if (!apiKey) return say('Add your API key first.', true);
   if (!theme) return say('Give it a theme.', true);
+
+  const headers = { 'content-type': 'application/json' };
+  if (mode === 'own') {
+    const k = $('key').value.trim();
+    if (!k) return say('Add your API key first.', true);
+    headers['x-api-key'] = k;
+  } else {
+    const t = $('token').value.trim();
+    if (!t) return say('Add your subscriber access key first.', true);
+    headers['x-access-token'] = t;
+  }
 
   $('go').disabled = true;
   $('out').innerHTML = '';
-  say('Thinking...');
+  say('Thinking…');
 
   try {
     const res = await fetch('/api/generate', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-api-key': apiKey },
+      headers,
       body: JSON.stringify({ theme, count: Number($('count').value) }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Request failed.');
 
     say(`${data.words.length} words.`);
-    $('out').innerHTML = data.words.map((w) => `
+    $('out').innerHTML = data.words.map(() => `
       <div class="word">
         <h2></h2><span class="pos"></span>
         <p></p>

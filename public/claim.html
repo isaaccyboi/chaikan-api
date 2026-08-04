@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>chai-kan 7.74 — your access key</title>
+<style>
+  :root { --bg:#12100e; --fg:#e8e3d9; --dim:#8a8378; --line:#2c2823; --accent:#c9743a; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:3rem 1.25rem; background:var(--bg); color:var(--fg);
+         font:16px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  main { max-width:38rem; margin:0 auto; }
+  h1 { font-size:1.3rem; margin:0 0 1.5rem; }
+  code { display:block; padding:1rem; background:#1b1815; border:1px solid var(--accent);
+         border-radius:4px; word-break:break-all; font-size:.9rem; margin:1rem 0; }
+  .warn { color:var(--accent); font-size:.85rem; }
+  .dim { color:var(--dim); font-size:.85rem; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>chai-kan 7.74</h1>
+  <div id="out" class="dim">Confirming your subscription…</div>
+</main>
+<script>
+const out = document.getElementById('out');
+const sessionId = new URLSearchParams(location.search).get('session_id');
+
+(async () => {
+  if (!sessionId) { out.textContent = 'No checkout session in this link.'; return; }
+  try {
+    const res = await fetch('/api/claim', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Could not confirm.');
+
+    out.innerHTML =
+      '<p>Subscription active. This is your access key:</p>' +
+      '<code id="tok"></code>' +
+      '<p class="warn">Copy it now — it is shown once and cannot be recovered.</p>' +
+      '<p class="dim"><a href="/">Back to the generator</a>, ' +
+      'paste it under &ldquo;subscriber access key&rdquo;.</p>';
+    document.getElementById('tok').textContent = data.token;
+  } catch (err) {
+    out.textContent = err.message;
+  }
+})();
+</script>
+</body>
+</html>
