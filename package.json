@@ -1,0 +1,15 @@
+{
+  "name": "chai-kan",
+  "version": "7.74.0",
+  "description": "Agentic AI word generator",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "dev": "node server/index.js",
+    "start": "node server/index.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.68.0",
+    "express": "^4.21.2"
+  }
+}

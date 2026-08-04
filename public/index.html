@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>chai-kan 7.74</title>
+<style>
+  :root { --bg:#12100e; --fg:#e8e3d9; --dim:#8a8378; --line:#2c2823; --accent:#c9743a; }
+  * { box-sizing: border-box; }
+  body {
+    margin:0; padding:2.5rem 1.25rem; background:var(--bg); color:var(--fg);
+    font:16px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  main { max-width:44rem; margin:0 auto; }
+  h1 { font-size:1.5rem; margin:0; letter-spacing:.02em; }
+  .sub { color:var(--dim); margin:.25rem 0 2rem; font-size:.85rem; }
+  fieldset { border:1px solid var(--line); border-radius:6px; padding:1rem; margin:0 0 1.25rem; }
+  legend { color:var(--dim); font-size:.75rem; text-transform:uppercase; letter-spacing:.1em; padding:0 .4rem; }
+  label { display:block; font-size:.8rem; color:var(--dim); margin-bottom:.35rem; }
+  input {
+    width:100%; padding:.6rem .7rem; background:#1b1815; color:var(--fg);
+    border:1px solid var(--line); border-radius:4px; font:inherit; font-size:.9rem;
+  }
+  input:focus { outline:none; border-color:var(--accent); }
+  .row { display:flex; gap:.75rem; align-items:flex-end; }
+  .row > :first-child { flex:1; }
+  .row > :last-child { width:6.5rem; }
+  button {
+    padding:.6rem 1.1rem; background:var(--accent); color:#12100e; border:0;
+    border-radius:4px; font:inherit; font-weight:600; cursor:pointer;
+  }
+  button:disabled { opacity:.5; cursor:default; }
+  button.ghost { background:none; color:var(--dim); border:1px solid var(--line); font-weight:400; }
+  .note { font-size:.75rem; color:var(--dim); margin-top:.6rem; }
+  .keyrow { display:flex; gap:.5rem; margin-top:.75rem; }
+  #status { min-height:1.4rem; font-size:.85rem; color:var(--dim); margin:1rem 0; }
+  #status.err { color:#d9705e; }
+  .word { border-top:1px solid var(--line); padding:1rem 0; }
+  .word h2 { margin:0; font-size:1.05rem; color:var(--accent); display:inline; }
+  .pos { color:var(--dim); font-style:italic; font-size:.8rem; margin-left:.5rem; }
+  .word p { margin:.4rem 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>chai-kan 7.74</h1>
+  <p class="sub">invents words that don't exist yet</p>
+
+  <fieldset>
+    <legend>your api key</legend>
+    <label for="key">Anthropic API key</label>
+    <input id="key" type="password" placeholder="sk-ant-..." autocomplete="off" spellcheck="false">
+    <div class="keyrow"><button class="ghost" id="forget" type="button">Forget key</button></div>
+    <p class="note">
+      Stored in this browser only and sent straight to Anthropic with each request.
+      Never saved on the server. Usage bills to your own account.
+      Get one at <strong>console.anthropic.com</strong>.
+    </p>
+  </fieldset>
+
+  <fieldset>
+    <legend>generate</legend>
+    <div class="row">
+      <div>
+        <label for="theme">Theme</label>
+        <input id="theme" placeholder="the feeling of forgetting a name" autocomplete="off">
+      </div>
+      <div>
+        <label for="count">How many</label>
+        <input id="count" type="number" value="5" min="1" max="20">
+      </div>
+    </div>
+    <div class="keyrow"><button id="go" type="button">Generate</button></div>
+  </fieldset>
+
+  <div id="status"></div>
+  <div id="out"></div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const KEY = 'chaikan.apiKey';
+
+$('key').value = localStorage.getItem(KEY) || '';
+$('key').addEventListener('change', (e) => localStorage.setItem(KEY, e.target.value.trim()));
+$('forget').addEventListener('click', () => {
+  localStorage.removeItem(KEY);
+  $('key').value = '';
+  say('Key forgotten.');
+});
+
+function say(msg, isErr) {
+  $('status').textContent = msg;
+  $('status').className = isErr ? 'err' : '';
+}
+
+async function generate() {
+  const apiKey = $('key').value.trim();
+  const theme = $('theme').value.trim();
+  if (!apiKey) return say('Add your API key first.', true);
+  if (!theme) return say('Give it a theme.', true);
+
+  $('go').disabled = true;
+  $('out').innerHTML = '';
+  say('Thinking...');
+
+  try {
+    const res = await fetch('/api/generate', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': apiKey },
+      body: JSON.stringify({ theme, count: Number($('count').value) }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Request failed.');
+
+    say(`${data.words.length} words.`);
+    $('out').innerHTML = data.words.map((w) => `
+      <div class="word">
+        <h2></h2><span class="pos"></span>
+        <p></p>
+      </div>`).join('');
+    // Set text via textContent so model output is never parsed as HTML.
+    document.querySelectorAll('.word').forEach((el, i) => {
+      el.querySelector('h2').textContent = data.words[i].word;
+      el.querySelector('.pos').textContent = data.words[i].partOfSpeech;
+      el.querySelector('p').textContent = data.words[i].definition;
+    });
+  } catch (err) {
+    say(err.message, true);
+  } finally {
+    $('go').disabled = false;
+  }
+}
+
+$('go').addEventListener('click', generate);
+$('theme').addEventListener('keydown', (e) => { if (e.key === 'Enter') generate(); });
+</script>
+</body>
+</html>
