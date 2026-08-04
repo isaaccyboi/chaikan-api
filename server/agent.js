@@ -1,7 +1,9 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaTool } from '@anthropic-ai/sdk/helpers/beta/json-schema';
 
-const MODEL = 'claude-opus-5';
+// Frontier tier. Note this bills at roughly double Opus 5 per token, which
+// halves how many words a fixed subscription fee buys — see MONTHLY_WORD_CAP.
+const MODEL = 'claude-fable-5';
 
 const VIBES = [
   'clipped and consonant-heavy', 'liquid and vowel-forward', 'blunt monosyllable',
@@ -75,14 +77,21 @@ seeds you're given rather than the words that come to mind unprompted.
 Each word needs a definition of one sentence and a part of speech. When the set
 is ready, submit it with submit_words and stop.`;
 
+export class RefusalError extends Error {}
+
 export async function generateWords({ apiKey, theme, count }) {
   const client = new Anthropic({ apiKey });
   const words = [];
 
-  await client.beta.messages.toolRunner({
+  // Thinking is always on for this model, so no thinking config is sent.
+  // `fallbacks` re-runs the request on another model server-side if the
+  // safety classifiers decline it, rather than returning a bare refusal.
+  const finalMessage = await client.beta.messages.toolRunner({
     model: MODEL,
     max_tokens: 8000,
     output_config: { effort: 'medium' },
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
     system: SYSTEM,
     tools: [randomSeed, makeSubmitTool(words)],
     messages: [
@@ -93,10 +102,30 @@ export async function generateWords({ apiKey, theme, count }) {
     ],
   });
 
+  // A refusal is a successful HTTP 200 with empty content, so it has to be
+  // checked rather than caught.
+  if (finalMessage?.stop_reason === 'refusal') {
+    throw new RefusalError('That theme was declined. Try a different one.');
+  }
+  if (words.length === 0) {
+    throw new RefusalError('No words came back. Try rephrasing the theme.');
+  }
+
   return words;
 }
 
 export function describeError(err) {
+  if (err instanceof RefusalError) {
+    return { status: 422, message: err.message };
+  }
+  if (err instanceof Anthropic.BadRequestError) {
+    // This model requires 30-day data retention; zero-retention orgs get a 400
+    // on every request regardless of the payload.
+    return {
+      status: 400,
+      message: `Request rejected: ${err.message}`,
+    };
+  }
   if (err instanceof Anthropic.AuthenticationError) {
     return { status: 401, message: 'That API key was rejected. Check it and try again.' };
   }

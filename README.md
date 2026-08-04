@@ -9,6 +9,20 @@ npm install
 npm run dev          # http://localhost:3000
 ```
 
+Runs on `claude-fable-5`, the frontier model. It bills at roughly double
+Opus 5 per token, so a subscriber's words cost you about twice as much —
+factor that into `MONTHLY_WORD_CAP` below. This model also requires 30-day
+data retention; an organisation set to zero retention gets a 400 on every
+request.
+
+## Deploying
+
+`render.yaml` is checked in. Push this branch, create a Render Blueprint from
+the repo, and it builds and serves. Leave the Stripe and `SERVICE_API_KEY`
+variables unset to launch bring-your-own-key only, which costs you nothing to
+run. Any host that runs Node works — the only requirements are persistent
+storage for `DB_PATH` and the environment variables below.
+
 ## Two ways in
 
 **Bring your own key.** The visitor pastes their own Anthropic API key. It is

@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: chai-kan
+    runtime: node
+    plan: starter
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/config
+    envVars:
+      # Leave unset to run bring-your-own-key only, which costs you nothing.
+      # Set these to turn subscriptions on.
+      - key: SERVICE_API_KEY
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_PRICE_ID
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: MONTHLY_WORD_CAP
+        value: "500"
+      # Must point at the mounted disk, or accounts reset on every deploy.
+      - key: DB_PATH
+        value: /var/data/chaikan.db
+      - key: PUBLIC_URL
+        sync: false
+    disk:
+      # Subscriber accounts live in SQLite, which needs persistent storage.
+      name: chaikan-data
+      mountPath: /var/data
+      sizeGB: 1
